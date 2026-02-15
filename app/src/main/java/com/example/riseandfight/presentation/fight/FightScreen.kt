@@ -1,0 +1,224 @@
+package com.example.riseandfight.presentation.fight
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.ClickableText
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.navigation.NavController
+import com.example.riseandfight.R
+import com.example.riseandfight.core.core_navigation.Routes
+import com.example.riseandfight.core.core_ui.composable.ErrorStateView
+import com.example.riseandfight.core.core_ui.composable.LoadingStateView
+import com.example.riseandfight.domain.models.StatModel
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Calendar
+import java.util.Date
+import kotlin.random.Random
+
+/**
+ * Main composable for the Fight screen.
+ *
+ * Shows either the alarm screen with "Snooze" and "Battle" buttons, or the interactive fight screen.
+ * Handles saving of statistics when the fight is completed.
+ *
+ * @param modifier Compose modifier for styling and layout.
+ * @param navController Navigation controller for moving between screens.
+ * @param viewModel ViewModel providing the fight statistics state.
+ */
+@Composable
+fun FightScreen(
+    modifier: Modifier = Modifier,
+    navController: NavController,
+    viewModel: StatViewModel = hiltViewModel()
+) {
+    val state by viewModel.uiState.collectAsState()
+    val cs = MaterialTheme.colorScheme
+    val startAlarm = Calendar.getInstance().getTime();
+
+    when {
+        state.isLoading -> LoadingStateView()
+        state.error != null -> ErrorStateView(state.error)
+        else -> {
+            var isAlarmScreen by remember { mutableStateOf(true) }
+
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.background
+            ) {
+                if (isAlarmScreen) {
+                    Alarm(onFight = { isAlarmScreen = false }, navController)
+                } else {
+                    Fight(
+                        onSave = { stat ->
+                            viewModel.insertStat(stat)
+                        },
+                        onBack = { isAlarmScreen = true },
+                        navController,
+                        startAlarm
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Composable representing the initial alarm screen before the fight starts.
+ *
+ * Displays buttons to snooze or start the battle.
+ *
+ * @param onFight Lambda called when the battle is started.
+ * @param navController Navigation controller for moving to the alarms screen.
+ */
+@Composable
+fun Alarm(onFight: () -> Unit, navController: NavController) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Spacer(modifier = Modifier.height(50.dp))
+
+        Button(
+            onClick = { navController.navigate(Routes.ALARMS) },
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+        ) {
+            Text(
+                "Snooze",
+                fontSize =  40.sp
+            )
+        }
+
+        Spacer(modifier = Modifier.height(50.dp))
+
+        Button(
+            onClick = onFight,
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+        ) {
+            Text(
+                "Battle",
+                fontSize =  40.sp
+            )
+        }
+    }
+}
+
+/**
+ * Composable for the interactive fight screen where the user defeats a monster.
+ *
+ * Supports different types of tasks (shake, rotate, or light sensor).
+ * Saves statistics when the fight is completed.
+ *
+ * @param onSave Lambda called to save statistics after fight completion.
+ * @param onBack Lambda called when the user wants to return to the alarm screen.
+ * @param navController Navigation controller (not used directly here, passed for consistency).
+ * @param startAlarm The time the alarm started, used to calculate alarm duration.
+ */
+@Composable
+fun Fight(onSave: (StatModel) -> Unit,
+          onBack: () -> Unit,
+          navController: NavController,
+          startAlarm: Date
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var luxValue by remember { mutableStateOf(0f) }
+    var monsterDefeated by remember { mutableStateOf(false) }
+    var image = painterResource(R.drawable.monster1)
+    val startTask = remember { Calendar.getInstance().time }
+
+    val sensorType = remember { Random.nextInt(0, 3) }
+    when(sensorType) {
+        0 -> {
+            rememberAccelerometer(context) {
+                monsterDefeated = true
+            }
+            image = painterResource(R.drawable.monster1)
+        }
+        1 -> {
+            rememberRotations(
+                context = context,
+                rotationsToTrigger = 5
+            ) {
+                monsterDefeated = true
+            }
+            image = painterResource(R.drawable.monster2)
+        }
+        else -> {
+            rememberLight(context) { lux ->
+                luxValue = lux
+                if (lux > 200f) { // threshold in lux
+                    monsterDefeated = true
+                }
+            }
+            image = painterResource(R.drawable.monster3)
+        }
+    }
+
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        if (!monsterDefeated) {
+            Image(
+                painter = image,
+                contentDescription = null,
+                modifier = Modifier.size(250.dp)
+            )
+            Spacer(modifier = Modifier.height(50.dp))
+            when(sensorType) {
+                0 -> Text("Shake to defeat the monster!", fontSize = 22.sp)
+                1 -> Text("Rotate to defeat the monster!", fontSize = 22.sp)
+                2 -> {
+                    Text("Blind to defeat the monster!", fontSize = 22.sp)
+                    Text("Light Level: ${luxValue.toInt()} lux", fontSize = 20.sp)
+                }
+            }
+        } else {
+            Text("You defeated the monster!", fontSize = 24.sp)
+            val now = Calendar.getInstance().time
+            val stat = StatModel(
+                date = LocalDateTime.now()
+                    .format(
+                        DateTimeFormatter.ofPattern("dd.MM.yy")
+                    ),
+                taskTime = (now.time - startTask.time).toInt() / 1000,
+                alarmTime = (now.time - startAlarm.time).toInt() / 1000
+            )
+            onSave(stat)
+        }
+
+        Spacer(modifier = Modifier.height(32.dp))
+        ClickableText(text = AnnotatedString("← Back"),
+        onClick = { onBack() })
+    }
+}
